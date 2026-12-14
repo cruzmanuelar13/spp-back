@@ -7,10 +7,212 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum SaleStatus {
+  pendiente
+  confirmado
+  en_preparacion
+  listo
+  entregado
+  cancelado
+}
+
+enum PaymentMethod {
+  efectivo
+  tarjeta
+  transferencia
+}
+
+enum Resultado {
+  ganado
+  perdido
+}
+
+enum ImportStatus {
+  procesado
+  con_errores
+  error
+}
+
 model user {
   id            Int      @id @default(autoincrement())
   email         String   @unique
   name          String   @unique
   password      String
   created_at    DateTime @default(now())
+
+  role_id       Int
+
+  role  roles  @relation(fields: [role_id], references: [id])
+  sales sales[]
+  sale_imports sale_imports[]
+}
+
+model sale_imports {
+  id             Int          @id @default(autoincrement())
+  file_name      String
+  file_type      String
+  file_size      Int
+  total_rows     Int
+  sales_created  Int
+  total_amount   Decimal      @db.Decimal(10, 2)
+  errors_count   Int          @default(0)
+  status         ImportStatus
+  uploaded_by    Int
+  created_at     DateTime     @default(now())
+
+  user user @relation(fields: [uploaded_by], references: [id])
+}
+
+model roles {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  created_at  DateTime @default(now())
+
+  users user[]
+  role_permissions  role_permissions[]
+}
+
+model permissions {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  role_permissions role_permissions[]
+}
+
+model role_permissions {
+  id            Int      @id @default(autoincrement())
+  role_id       Int
+  permission_id Int
+  created_at    DateTime @default(now())
+
+  role       roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@unique([role_id, permission_id])
+}
+
+model categories {
+  id          Int      @id @default(autoincrement())
+  name        String    @unique
+  description String?
+  created_at  DateTime @default(now())
+
+  products products[]
+}
+
+model products {
+  id          Int      @id @default(autoincrement())
+  category_id Int
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  created_at  DateTime @default(now())
+
+  category          categories        @relation(fields: [category_id], references: [id])
+  sale_details      sale_details[]
+  sales_predictions sales_predictions[]
+}
+
+model client {
+  id         Int      @id @default(autoincrement())
+  name       String
+  phone      String
+  created_at DateTime @default(now())
+
+  sales sales[]
+}
+
+model sales {
+  id               Int           @id @default(autoincrement())
+  user_id          Int
+  client_id        Int
+  total            Decimal       @db.Decimal(10, 2)
+  sale_date        DateTime
+  status           SaleStatus    @default(pendiente)
+  address_delivery String
+  payment_method   PaymentMethod
+  created_at       DateTime      @default(now())
+
+  // --- Agente Inteligente ---
+  canal            String        @default("WhatsApp") // WhatsApp | Web | Call Center | Tienda
+  temporada        String        @default("Regular")  // Regular | Navidad | Día de la Madre | Fiestas Patrias
+  resultado        Resultado?                         // ganado | perdido (cierre del pedido)
+  motivo_perdido   String?                            // motivo real registrado por el usuario
+  closed_at        DateTime?                          // fecha de cierre (para el tiempo de atención)
+  prob_conversion  Float?                             // probabilidad estimada por el Agente
+  riesgo           String?                            // Alto | Medio | Bajo
+  motivo_estimado  String?                            // motivo de no conversión estimado por el Agente
+  en_entrenamiento Boolean       @default(false)      // ya fue usado para entrenar el modelo
+
+  user         user           @relation(fields: [user_id], references: [id])
+  client       client         @relation(fields: [client_id], references: [id])
+  sale_details sale_details[]
+  survey       satisfaction_surveys?
+}
+
+model satisfaction_surveys {
+  id         Int      @id @default(autoincrement())
+  sale_id    Int      @unique
+  score      Int      // escala Likert 1-5
+  comment    String?
+  created_at DateTime @default(now())
+
+  sale sales @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+}
+
+model sale_details {
+  id         Int     @id @default(autoincrement())
+  sale_id    Int
+  product_id Int
+  quantity   Int
+  unit_price Decimal @db.Decimal(10, 2)
+  subtotal   Decimal @db.Decimal(10, 2)
+
+  sale    sales    @relation(fields: [sale_id], references: [id])
+  product products @relation(fields: [product_id], references: [id])
+}
+
+
+model prediction_models {
+  id          Int      @id @default(autoincrement())
+  name        String
+  version     String
+  algorithm   String
+  description String?
+  created_at  DateTime @default(now())
+
+  model_metrics      model_metrics[]
+  sales_predictions  sales_predictions[]
+}
+
+model model_metrics {
+  id                     Int      @id @default(autoincrement())
+  model_id               Int
+  accuracy               Float?
+  precision              Float?
+  mae                    Float?
+  rmse                   Float?
+  mape                   Float?
+  cross_validation_score Float?
+  training_samples       Int?
+  testing_samples        Int?
+  created_at             DateTime @default(now())
+
+  model prediction_models @relation(fields: [model_id], references: [id])
+}
+
+model sales_predictions {
+  id              Int      @id @default(autoincrement())
+  model_id        Int
+  product_id      Int
+  predicted_value Decimal  @db.Decimal(10, 2)
+  prediction_date DateTime
+  created_at      DateTime @default(now())
+
+  model   prediction_models @relation(fields: [model_id], references: [id])
+  product products          @relation(fields: [product_id], references: [id])
 }

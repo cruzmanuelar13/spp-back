@@ -13,6 +13,7 @@ export class AuthService {
   ) { }
 
   async login(email: string, password: string) {
+
     const user = await this.prisma.user.findUnique({
       where: { email },
     });
@@ -57,6 +58,7 @@ export class AuthService {
         name: dto.name,
         email: dto.email,
         password: hashedPassword,
+        role_id: dto.role_id || 2,
       },
     });
 
